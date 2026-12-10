@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recherche adresse picking</title>
+<meta name="x-search" content="Outil d'entrepôt pour retrouver l'adresse de picking d'un article. On scanne ou tape un code-barres EAN, un code article, une référence fournisseur, un libellé ou une adresse, et les fiches correspondantes s'affichent avec emplacement, stock et PCB. Interface sombre ou claire, gros caractères lisibles sur téléphone, comme un terminal de scan logistique.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: outil de quai, direct, lisible à bout de bras
+   IDEA: étiquette d'emplacement de rack (fond jaune, code noir massif)
+   PICTURE: le champ de scan géant puis les étiquettes-résultats
+   COLOUR and TYPE: noir entrepôt, jaune signalétique, Barlow Condensed pour les codes
+   LAYOUT: une colonne, champ collé en haut, résultats en cartes */
+:root{color-scheme:light dark;--bg:light-dark(#f2f1ec,#121314);--card:light-dark(#fff,#1c1e20);--ink:light-dark(#141414,#f1f1ee);--mute:light-dark(#5d5f63,#a1a4a8);--line:light-dark(#dcdad3,#2d3033);--yel:#ffd21f;--yk:#141414;--red:light-dark(#c62d1f,#ff6a5c);--grn:light-dark(#1f7a3c,#5fd38a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.cd{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;letter-spacing:.01em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{position:sticky;top:0;z-index:5;background:var(--yel);color:var(--yk);padding:14px max(4vw,14px) 16px}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;max-width:980px;margin:0 auto 10px}
+h1{margin:0;font-size:30px;line-height:1.05}
+#maj{font-size:14px;font-weight:500}
+.bar{display:flex;gap:8px;max-width:980px;margin:0 auto}
+#q{flex:1;font:600 22px/1.2 Barlow,sans-serif;padding:14px 16px;border:3px solid var(--yk);border-radius:10px;background:#fff;color:#141414;min-height:56px}
+#q:focus{outline:4px solid #141414;outline-offset:2px}
+button{font:600 16px Barlow,sans-serif;min-height:56px;min-width:56px;padding:0 16px;border-radius:10px;border:3px solid var(--yk);background:var(--yk);color:var(--yel);cursor:pointer}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+.hint{max-width:980px;margin:8px auto 0;font-size:14px}
+</style>
+<header>
+  <div class="top"><h1 class="cd">Où est l'article ?</h1><span id="maj">Chargement des données…</span></div>
+  <form class="bar" id="f" autocomplete="off">
+    <input id="q" type="search" inputmode="search" placeholder="Scanner ou taper EAN, code, réf. fournisseur, libellé, adresse" aria-label="Recherche" autofocus>
+    <button type="button" id="clr" aria-label="Effacer">✕</button>
+  </form>
+  <p class="hint">Le scan valide tout seul. Exemples : <b>5702017584102</b>, <b>LG 42176</b>, <b>BG 011</b>, <b>peppa</b></p>
+</header>
+
+<style>
+main{max-width:980px;margin:0 auto;padding:18px max(4vw,14px) 60px}
+#info{color:var(--mute);font-size:15px;margin:0 0 12px}
+.res{display:grid;gap:12px}
+.it{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px}
+.it.hit{border:2px solid var(--yel)}
+.lib{font-size:18px;font-weight:600;line-height:1.25;grid-column:1/-1}
+.ids{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--mute);font-size:15px;grid-column:1/-1}
+.ids b{color:var(--ink);font-weight:600}
+.adr{display:flex;flex-wrap:wrap;gap:8px;grid-column:1}
+.tag{background:var(--yel);color:var(--yk);border:2px solid var(--yk);border-radius:6px;padding:2px 10px;font-size:26px;line-height:1.15;white-space:nowrap}
+.tag.s{background:transparent;color:var(--ink);border-color:var(--line);font-size:20px}
+.tag.none{background:transparent;color:var(--red);border-color:var(--red);font-size:18px}
+.stk{grid-column:2;grid-row:3;text-align:right;align-self:end}
+.stk .v{font-size:34px;line-height:1;display:block;font-variant-numeric:tabular-nums}
+.stk .v.z{color:var(--red)}
+.stk small{color:var(--mute);font-size:13px;white-space:nowrap}
+.empty{padding:40px 10px;text-align:center;color:var(--mute);font-size:17px}
+mark{background:color-mix(in srgb,var(--yel) 55%,transparent);color:inherit;border-radius:2px}
+footer{color:var(--mute);font-size:13px;margin-top:28px}
+@media(max-width:600px){h1{font-size:26px}#q{font-size:19px}.tag{font-size:23px}.stk .v{font-size:28px}.hint{display:none}}
+</style>
+<main>
+  <p id="info"></p>
+  <div class="res" id="res"><div class="empty">Connexion à Microsoft 365…</div></div>
+  <footer id="foot">Source en direct : « BON DE PREPA + PICKING CAMBAIE », onglet PICKING (SharePoint). <span id="who"></span> <button type="button" id="ref" style="min-height:44px;margin-left:8px">Actualiser</button> <button type="button" id="out" style="min-height:44px;margin-left:4px;background:transparent;color:var(--ink);border-color:var(--line)">Se déconnecter</button></footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
+<script>
+{
+/* ====== CONFIGURATION (à remplir une fois) ====== */
+const CFG={
+  clientId:'844776b3-7265-45f2-bb82-91e8f0e95900',          // Entra ID > Inscriptions d'applications > ID d'application (client)
+  tenantId:'61a269d2-8e70-462b-9cc6-ecfd4c27a21a',             // ID de l'annuaire (locataire)
+  driveId:'b!vkPdSz_xSUqlUXu-Rtueim4qyrjvlH9HmBN5Q5l0o7AKU8R2k_QKTq10f1T19XI8',
+  itemId:'01OHQSOSO44QB3VCCINZGY6PN7FIH7LO5Q',   // BON DE PREPA + PICKING CAMBAIE.xlsx
+  sheet:'PICKING', range:'A1:T8000',
+  autoRefreshMin:5
+};
+const SCOPES=['Files.Read.All'];
+/* ================================================ */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const flat=s=>norm(s).replace(/[^A-Z0-9]/g,'');
+let rows=[],idx=[],app,account,busy=false;
+
+function setData(r,when){
+  rows=r;
+  idx=rows.map(r=>({code:flat(r[0]),ref:flat(r[1]),ean:r[2].split('-')[0].replace(/\D/g,''),eanF:flat(r[2]),txt:norm([r[3],r[4]].join(' ')),adr:[6,7,8,9].map(i=>flat(r[i])).filter(Boolean)}));
+  $('maj').textContent='Lu à '+when+' · '+rows.length.toLocaleString('fr-FR')+' articles';
+  search();
+}
+function cell(v,isStock){
+  if(v===null||v===undefined)return '';
+  if(typeof v==='number'){if(isStock)return String(Math.round(v));if(v===0)return '';return Number.isInteger(v)?String(v):String(v)}
+  if(typeof v==='boolean')return '';
+  v=String(v).trim();
+  if(/^#/.test(v)||v==='0')return isStock&&v==='0'?'0':'';
+  return v;
+}
+function parse(values){
+  const h=values[0].map(x=>String(x||'').replace(/\s+/g,' ').trim().toUpperCase());
+  const col=n=>h.indexOf(n);
+  const need=['CODE','REFRS','CODE BARRE','LIBELLE','MARQUE','PCB','ADRESSE 1','ADRESSE 2','ADRESSE 3','ADRESSE 4','STK','ASST'];
+  const ix=need.map(col);
+  const miss=need.filter((n,k)=>ix[k]<0);
+  if(miss.length)throw new Error('Colonnes introuvables dans PICKING : '+miss.join(', '));
+  const out=[];
+  for(let i=1;i<values.length;i++){
+    const v=values[i],code=cell(v[ix[0]]);
+    if(!code)continue;
+    out.push(ix.map((c,k)=>cell(v[c],k===10)));
+  }
+  return out;
+}
+async function token(){
+  try{return (await app.acquireTokenSilent({scopes:SCOPES,account})).accessToken}
+  catch(e){await app.acquireTokenRedirect({scopes:SCOPES,account});throw e}
+}
+async function refresh(){
+  if(busy||!account)return;busy=true;$('maj').textContent='Lecture du fichier…';
+  try{
+    const t=await token();
+    const u=`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/items/${CFG.itemId}/workbook/worksheets('${encodeURIComponent(CFG.sheet)}')/range(address='${CFG.range}')?$select=values`;
+    const r=await fetch(u,{headers:{Authorization:'Bearer '+t}});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error((j.error&&j.error.message)||('Erreur '+r.status))}
+    const d=await r.json(),data=parse(d.values);
+    const when=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+    setData(data,when);
+    try{localStorage.setItem('pick',JSON.stringify({w:new Date().toLocaleString('fr-FR'),r:data}))}catch(e){}
+  }catch(e){
+    $('maj').textContent='Mise à jour impossible : '+e.message+(rows.length?' (données précédentes affichées)':'');
+    if(!rows.length)$('res').innerHTML='<div class="empty">'+esc(e.message)+'</div>';
+  }finally{busy=false}
+}
+function showLogin(){
+  $('maj').textContent='Non connecté';
+  $('res').innerHTML='<div class="empty">Connectez-vous avec votre compte Microsoft SOREDIM.<br><br><button type="button" id="login">Se connecter</button></div>';
+  $('login').addEventListener('click',()=>app.loginRedirect({scopes:SCOPES}));
+}
+async function start(){
+  if(CFG.clientId.startsWith('COLLER')){$('res').innerHTML='<div class="empty">Configuration incomplète : renseignez clientId et tenantId en haut du script.</div>';return}
+  try{const c=JSON.parse(localStorage.getItem('pick')||'null');if(c)setData(c.r,c.w+' (cache)')}catch(e){}
+  app=new msal.PublicClientApplication({auth:{clientId:CFG.clientId,authority:'https://login.microsoftonline.com/'+CFG.tenantId,redirectUri:location.origin+location.pathname},cache:{cacheLocation:'localStorage'}});
+  await app.initialize();
+  const res=await app.handleRedirectPromise().catch(()=>null);
+  account=(res&&res.account)||app.getAllAccounts()[0];
+  if(!account){showLogin();return}
+  $('who').textContent='Connecté : '+account.username+'.';
+  refresh();
+  setInterval(()=>{if(document.visibilityState==='visible')refresh()},CFG.autoRefreshMin*60000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()});
+}
+function score(i,q,qf,qd){
+  const x=idx[i];
+  if(qd.length>=8&&(x.ean===qd||x.eanF===qf))return 100;
+  if(x.code===qf)return 95;
+  if(qf&&x.ref===qf)return 90;
+  if(qf.length>=3&&x.adr.some(a=>a.startsWith(qf)))return 80;
+  if(qd.length>=6&&x.ean.includes(qd))return 70;
+  if(qf.length>=3&&(x.code.startsWith(qf)||x.ref.startsWith(qf)))return 60;
+  const w=q.split(/\s+/).filter(Boolean);
+  if(w.length&&w.every(t=>x.txt.includes(t)||x.ref.includes(flat(t))||x.code.includes(flat(t))))return 40;
+  return 0;
+}
+function hl(s,q){
+  s=esc(s);const w=q.split(/\s+/).filter(t=>t.length>1);
+  if(!w.length)return s;
+  const re=new RegExp('('+w.map(t=>esc(t).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
+  return s.replace(re,'<mark>$1</mark>');
+}
+function card(r,best,q){
+  const a=[6,7,8,9].map(i=>r[i]).filter(Boolean);
+  const adr=a.length?a.map((v,k)=>`<span class="tag cd${k?' s':''}">${esc(v)}</span>`).join(''):'<span class="tag cd none">Sans adresse</span>';
+  const st=r[10]===''?'—':r[10];
+  return `<article class="it${best?' hit':''}">
+    <div class="lib">${hl(r[3]||'(sans libellé)',q)}</div>
+    <div class="ids"><span>Code <b>${esc(r[0])}</b></span>${r[1]?`<span>Réf. <b>${esc(r[1])}</b></span>`:''}${r[2]?`<span>EAN <b>${esc(r[2])}</b></span>`:''}${r[4]?`<span>${esc(r[4])}</span>`:''}${r[5]?`<span>PCB <b>${esc(r[5])}</b></span>`:''}${r[11]?`<span>${esc(r[11])}</span>`:''}</div>
+    <div class="adr">${adr}</div>
+    <div class="stk"><span class="v cd${st==='0'?' z':''}">${esc(st)}</span><small>en stock</small></div>
+  </article>`;
+}
+function search(){
+  const raw=$('q').value.trim();
+  if(!rows.length)return;
+  if(!raw){$('info').textContent='';$('res').innerHTML='<div class="empty">Scannez un code-barres ou tapez une recherche.</div>';return}
+  const q=norm(raw),qf=flat(raw),qd=raw.replace(/\D/g,'').length===raw.replace(/[\s-]/g,'').length?raw.replace(/\D/g,''):'';
+  const hits=[];
+  for(let i=0;i<rows.length;i++){const s=score(i,q,qf,qd);if(s)hits.push([s,i])}
+  hits.sort((a,b)=>b[0]-a[0]);
+  const top=hits.length?hits[0][0]:0,shown=hits.slice(0,60);
+  $('info').textContent=hits.length?(hits.length+' résultat'+(hits.length>1?'s':'')+(hits.length>60?' · 60 premiers affichés':'')):'';
+  $('res').innerHTML=shown.length?shown.map(([s,i])=>card(rows[i],s===top&&top>=80,raw)).join(''):'<div class="empty">Aucun article trouvé pour « '+esc(raw)+' ».</div>';
+}
+let t;
+$('q').addEventListener('input',()=>{clearTimeout(t);t=setTimeout(search,150)});
+$('f').addEventListener('submit',e=>{e.preventDefault();clearTimeout(t);search();$('q').select()});
+$('clr').addEventListener('click',()=>{$('q').value='';search();$('q').focus()});
+$('ref').addEventListener('click',refresh);
+$('out').addEventListener('click',()=>{try{localStorage.removeItem('pick')}catch(e){}app&&app.logoutRedirect({account})});
+start();
+}
+</script>
+</body>
+</html>
