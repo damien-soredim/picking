@@ -60,6 +60,7 @@ button:focus-visible{outline:4px solid #fff;outline-offset:2px}
   <div id="cam"></div>
   <div class="ovb">
     <p id="camst">Visez le code-barres, il est lu automatiquement.</p>
+    <button type="button" id="torch" class="alt" hidden>Lampe</button>
     <button type="button" id="camphoto" class="alt">Prendre une photo</button>
     <button type="button" id="camclose">Fermer</button>
   </div>
@@ -185,7 +186,7 @@ async function start(){
 }
 function score(i,q,qf,qd){
   const x=idx[i];
-  if(qd.length>=8&&(x.ean===qd||x.eanF===qf))return 100;
+  if(qd.length>=8&&(x.ean===qd||x.eanF===qf||x.ean.replace(/^0+/,'')===qd.replace(/^0+/,'')))return 100;
   if(x.code===qf)return 95;
   if(qf&&x.ref===qf)return 90;
   if(qf.length>=3&&x.adr.some(a=>a.startsWith(qf)))return 80;
@@ -240,23 +241,33 @@ function found(text){
 }
 async function openCam(){
   if(!window.Html5Qrcode){alertMsg('Module de scan non chargé. Vérifiez la connexion.');return}
-  $('ov').classList.add('on');$('camst').textContent='Démarrage de la caméra…';
+  $('ov').classList.add('on');$('camst').textContent='Démarrage de la caméra…';$('torch').hidden=true;
+  const cfg={fps:15,disableFlip:true,qrbox:(w,h)=>({width:Math.floor(w*0.92),height:Math.floor(Math.max(120,Math.min(h*0.4,260)))})};
   try{
-    cam=new Html5Qrcode('cam',{formatsToSupport:fmts(),useBarCodeDetectorIfSupported:true,verbose:false});
-    await cam.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>({width:Math.floor(Math.min(w*0.9,420)),height:Math.floor(Math.min(h*0.35,180))}),aspectRatio:window.innerHeight/window.innerWidth},found,()=>{});
-    $('camst').textContent='Visez le code-barres, il est lu automatiquement.';
+    cam=new Html5Qrcode('cam',{formatsToSupport:fmts(),useBarCodeDetectorIfSupported:true,experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});
+    try{
+      await cam.start({facingMode:'environment'},Object.assign({videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080},advanced:[{focusMode:'continuous'}]}},cfg),found,()=>{});
+    }catch(e1){
+      try{await cam.clear()}catch(e){}
+      cam=new Html5Qrcode('cam',{formatsToSupport:fmts(),useBarCodeDetectorIfSupported:true,experimentalFeatures:{useBarCodeDetectorIfSupported:true},verbose:false});
+      await cam.start({facingMode:'environment'},cfg,found,()=>{});
+    }
+    $('camst').textContent='Tenez le code à 10–20 cm, bien horizontal dans le cadre.';
+    try{const c=cam.getRunningTrackCapabilities();if(c&&c.torch)$('torch').hidden=false}catch(e){}
   }catch(e){
-    $('camst').textContent='Caméra indisponible ou refusée. Autorisez la caméra pour ce site, ou utilisez « Prendre une photo ».';
+    $('camst').textContent='Caméra indisponible ou refusée ('+(e&&e.name||e)+'). Autorisez la caméra pour ce site, ou utilisez « Prendre une photo ».';
   }
 }
+let torchOn=false;
 function closeCam(){
-  $('ov').classList.remove('on');
+  $('ov').classList.remove('on');torchOn=false;
   const c=cam;cam=null;
   if(c){try{c.stop().then(()=>c.clear()).catch(()=>{})}catch(e){}}
 }
 function alertMsg(m){$('info').textContent=m}
 $('cambtn').addEventListener('click',openCam);
 $('camclose').addEventListener('click',closeCam);
+$('torch').addEventListener('click',()=>{if(!cam)return;torchOn=!torchOn;cam.applyVideoConstraints({advanced:[{torch:torchOn}]}).catch(()=>{})});
 $('camphoto').addEventListener('click',()=>$('photo').click());
 $('photo').addEventListener('change',async e=>{
   const f=e.target.files&&e.target.files[0];e.target.value='';
