@@ -38,10 +38,34 @@ button:focus-visible{outline:4px solid #fff;outline-offset:2px}
   <div class="top"><h1 class="cd">Où est l'article ?</h1><span id="maj">Chargement des données…</span></div>
   <form class="bar" id="f" autocomplete="off">
     <input id="q" type="search" inputmode="search" placeholder="Scanner ou taper EAN, code, réf. fournisseur, libellé, adresse" aria-label="Recherche" autofocus>
+    <button type="button" id="cambtn" aria-label="Scanner avec l'appareil photo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M16 8v8"/></svg></button>
     <button type="button" id="clr" aria-label="Effacer">✕</button>
   </form>
   <p class="hint">Le scan valide tout seul. Exemples : <b>5702017584102</b>, <b>LG 42176</b>, <b>BG 011</b>, <b>peppa</b></p>
 </header>
+
+<style>
+#ov{position:fixed;inset:0;z-index:20;background:#000;display:none;flex-direction:column}
+#ov.on{display:flex}
+#cam{flex:1;min-height:0;overflow:hidden}
+#cam video{width:100%!important;height:100%!important;object-fit:cover}
+.ovb{display:flex;gap:8px;padding:12px max(4vw,14px) calc(12px + env(safe-area-inset-bottom));background:#141414;flex-wrap:wrap;align-items:center}
+.ovb button{background:var(--yel);color:#141414;border-color:var(--yel)}
+.ovb button.alt{background:transparent;color:#fff;border-color:#555}
+#camst{color:#ddd;font-size:15px;flex:1 1 100%;margin:0}
+#photo{display:none}
+#scanfile{display:none}
+</style>
+<div id="ov" role="dialog" aria-label="Scanner un code-barres">
+  <div id="cam"></div>
+  <div class="ovb">
+    <p id="camst">Visez le code-barres, il est lu automatiquement.</p>
+    <button type="button" id="camphoto" class="alt">Prendre une photo</button>
+    <button type="button" id="camclose">Fermer</button>
+  </div>
+  <input type="file" id="photo" accept="image/*" capture="environment">
+  <div id="scanfile"></div>
+</div>
 
 <style>
 main{max-width:980px;margin:0 auto;padding:18px max(4vw,14px) 60px}
@@ -72,6 +96,7 @@ footer{color:var(--mute);font-size:13px;margin-top:28px}
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 {
 /* ====== CONFIGURATION (à remplir une fois) ====== */
@@ -205,6 +230,44 @@ $('f').addEventListener('submit',e=>{e.preventDefault();clearTimeout(t);search()
 $('clr').addEventListener('click',()=>{$('q').value='';search();$('q').focus()});
 $('ref').addEventListener('click',refresh);
 $('out').addEventListener('click',()=>{try{localStorage.removeItem('pick')}catch(e){}app&&app.logoutRedirect({account})});
+/* ---- Scan par l'appareil photo ---- */
+let cam=null;
+function fmts(){const F=window.Html5QrcodeSupportedFormats;return F?[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.CODE_39,F.ITF]:undefined}
+function found(text){
+  $('q').value=String(text).trim();
+  try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}
+  closeCam();search();
+}
+async function openCam(){
+  if(!window.Html5Qrcode){alertMsg('Module de scan non chargé. Vérifiez la connexion.');return}
+  $('ov').classList.add('on');$('camst').textContent='Démarrage de la caméra…';
+  try{
+    cam=new Html5Qrcode('cam',{formatsToSupport:fmts(),useBarCodeDetectorIfSupported:true,verbose:false});
+    await cam.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>({width:Math.floor(Math.min(w*0.9,420)),height:Math.floor(Math.min(h*0.35,180))}),aspectRatio:window.innerHeight/window.innerWidth},found,()=>{});
+    $('camst').textContent='Visez le code-barres, il est lu automatiquement.';
+  }catch(e){
+    $('camst').textContent='Caméra indisponible ou refusée. Autorisez la caméra pour ce site, ou utilisez « Prendre une photo ».';
+  }
+}
+function closeCam(){
+  $('ov').classList.remove('on');
+  const c=cam;cam=null;
+  if(c){try{c.stop().then(()=>c.clear()).catch(()=>{})}catch(e){}}
+}
+function alertMsg(m){$('info').textContent=m}
+$('cambtn').addEventListener('click',openCam);
+$('camclose').addEventListener('click',closeCam);
+$('camphoto').addEventListener('click',()=>$('photo').click());
+$('photo').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value='';
+  if(!f)return;
+  $('camst').textContent='Lecture de la photo…';
+  try{
+    const r=new Html5Qrcode('scanfile',{formatsToSupport:fmts(),useBarCodeDetectorIfSupported:true,verbose:false});
+    const t=await r.scanFile(f,false);r.clear();found(t);
+  }catch(err){$('camst').textContent='Aucun code-barres lu sur la photo. Recommencez plus près, bien à plat et sans reflet.'}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('ov').classList.contains('on'))closeCam()});
 start();
 }
 </script>
