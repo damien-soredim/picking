@@ -169,7 +169,8 @@ const CFG={
   clientId:'844776b3-7265-45f2-bb82-91e8f0e95900',
   tenantId:'61a269d2-8e70-462b-9cc6-ecfd4c27a21a',
   driveId:'b!vkPdSz_xSUqlUXu-Rtueim4qyrjvlH9HmBN5Q5l0o7AKU8R2k_QKTq10f1T19XI8',   // bibliothèque Administratif
-  v2Path:'Administratif/200-BD/BPMS/SOREDIM AWS-DH.xlsx',                        // fichier d'adressage
+  v2Path:'Administratif/200-BD/BPMS/SOREDIM AWS-DH.xlsx',                        // fichier d'adressage (info)
+  v2Item:'01OHQSOSPVOBAA7REMQBEYWLMTITHMO2VZ',                                     // identifiant SharePoint de SOREDIM AWS-DH.xlsx
   bdItem:'01OHQSOSJ36TI35OHUPZBIYTRR463MWWRM',                                     // BASE ARTICLE EBP (BD COMPLETE).xlsx
   bdSheet:'BASE ARTICLE',
   adrRefreshMin:2, bdRefreshMin:30
@@ -191,7 +192,7 @@ const fmtSerial=v=>{if(typeof v!=='number')return txt(v);const d=new Date(Math.r
 let app,account,userName='';
 let BD=new Map(), EAN=new Map(), ADR=new Map(), adrStartRow=2, adrOk=false, list=[], idx=[];
 const enc=p=>p.split('/').map(encodeURIComponent).join('/');
-const V2=()=>`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/root:/${enc(CFG.v2Path)}:/workbook`;
+const V2=()=>CFG.v2Item?`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/items/${CFG.v2Item}/workbook`:`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/root:/${enc(CFG.v2Path)}:/workbook`;
 const BDW=()=>`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/items/${CFG.bdItem}/workbook`;
 
 let scpChecked=false;
@@ -210,7 +211,7 @@ async function g(url,opt={}){
   if(!r.ok){
     const j=await r.json().catch(()=>({}));const m=(j.error&&j.error.message)||'';
     const code=(j.error&&(j.error.innerError&&j.error.innerError.code||j.error.code))||'';
-    const where=url.includes(CFG.bdItem)?'fichier BD':'fichier SOREDIM AWS-DH';
+    const where=url.includes(CFG.bdItem)?'fichier BD':'fichier SOREDIM AWS-DH';console.warn('Graph',r.status,url,j);
     const msg=r.status===403?'Accès refusé ('+where+', '+(opt.method||'GET')+') : '+(m||'droits insuffisants')+' ['+code+']':r.status===404?'Fichier introuvable : vérifiez son emplacement ('+CFG.v2Path+').':(r.status===409||r.status===423)?'Fichier verrouillé : fermez-le dans Excel sans enregistrement automatique, puis réessayez.':(m||('Erreur '+r.status));
     const err=new Error(msg);err.status=r.status;throw err;
   }
