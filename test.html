@@ -194,16 +194,24 @@ const enc=p=>p.split('/').map(encodeURIComponent).join('/');
 const V2=()=>`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/root:/${enc(CFG.v2Path)}:/workbook`;
 const BDW=()=>`https://graph.microsoft.com/v1.0/drives/${CFG.driveId}/items/${CFG.bdItem}/workbook`;
 
+let scpChecked=false;
+function scopesOf(t){try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).scp||''}catch(e){return ''}}
 async function token(){
-  try{return (await app.acquireTokenSilent({scopes:SCOPES,account})).accessToken}
-  catch(e){await app.acquireTokenRedirect({scopes:SCOPES,account});throw e}
+  let r;
+  try{r=await app.acquireTokenSilent({scopes:SCOPES,account,forceRefresh:!scpChecked})}
+  catch(e){await app.acquireTokenRedirect({scopes:SCOPES,account,prompt:'consent'});throw e}
+  if(!scpChecked){scpChecked=true;const sc=scopesOf(r.accessToken);
+    if(sc&&!/Files\.ReadWrite\.All/i.test(sc)){toast('Autorisation d\'écriture absente du jeton ('+sc+'). Nouvelle demande d\'accord…',6000);await app.acquireTokenRedirect({scopes:SCOPES,account,prompt:'consent'})}}
+  return r.accessToken;
 }
 async function g(url,opt={}){
   const t=await token();
   const r=await fetch(url,Object.assign({},opt,{headers:Object.assign({Authorization:'Bearer '+t,'Content-Type':'application/json'},opt.headers||{})}));
   if(!r.ok){
     const j=await r.json().catch(()=>({}));const m=(j.error&&j.error.message)||'';
-    const msg=r.status===403?'Accès refusé : vous n\'avez pas le droit de modifier ce fichier.':r.status===404?'Fichier introuvable : vérifiez son emplacement ('+CFG.v2Path+').':(r.status===409||r.status===423)?'Fichier verrouillé : fermez-le dans Excel sans enregistrement automatique, puis réessayez.':(m||('Erreur '+r.status));
+    const code=(j.error&&(j.error.innerError&&j.error.innerError.code||j.error.code))||'';
+    const where=url.includes(CFG.bdItem)?'fichier BD':'fichier SOREDIM AWS-DH';
+    const msg=r.status===403?'Accès refusé ('+where+', '+(opt.method||'GET')+') : '+(m||'droits insuffisants')+' ['+code+']':r.status===404?'Fichier introuvable : vérifiez son emplacement ('+CFG.v2Path+').':(r.status===409||r.status===423)?'Fichier verrouillé : fermez-le dans Excel sans enregistrement automatique, puis réessayez.':(m||('Erreur '+r.status));
     const err=new Error(msg);err.status=r.status;throw err;
   }
   return r.status===204?null:r.json();
