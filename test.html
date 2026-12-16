@@ -53,6 +53,8 @@ header button{border-color:var(--yk)}
 <style>
 main{max-width:980px;margin:0 auto;padding:16px max(4vw,14px) 60px}
 #info{color:var(--mute);font-size:15px;margin:0 0 12px}
+#flt{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px;margin:0 0 10px;cursor:pointer}
+#flt input{width:22px;height:22px;min-height:0;accent-color:#141414}
 .res{display:grid;gap:12px}
 .it{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px}
 .it.hit{border:2px solid var(--yel)}
@@ -78,6 +80,7 @@ footer button{min-height:40px;font-size:14px}
 </style>
 <main>
   <section id="viewS">
+    <label id="flt"><input type="checkbox" id="noAdr"> Sans adresse uniquement</label>
     <p id="info"></p>
     <div class="res" id="res"><div class="empty">Connexion à Microsoft 365…</div></div>
   </section>
@@ -279,17 +282,17 @@ function resolve(raw){
   const k=EAN.get(f)||EAN.get(f.replace(/^0+/,''));if(k)return list.find(x=>x.k===k)||null;
   return null;
 }
+const hasAdr=it=>!!(it.a&&it.a.adr.some(Boolean));
 function score(i,q,qf,qd){
   const x=idx[i],it=list[i];
   if(qd.length>=8&&(x.ean===qd.replace(/^0+/,'')||EAN.get(qd)===x.code))return 100;
   if(x.code===qf)return 95;
   if(qf&&x.ref===qf)return 90;
   if(qf.length>=2&&x.adr.some(a=>a.startsWith(qf)))return 80;
-  if(!it.a&&!(it.stk>0))return 0;
   if(qd.length>=6&&x.ean.includes(qd))return 70;
   if(qf.length>=3&&(x.code.startsWith(qf)||x.ref.startsWith(qf)))return 60;
   const w=q.split(/\s+/).filter(Boolean);
-  if(w.length&&w.every(t=>x.txt.includes(t)||x.ref.includes(flat(t))||x.code.includes(flat(t))))return it.a?45:40;
+  if(w.length&&w.every(t=>x.txt.includes(t)||x.ref.includes(flat(t))||x.code.includes(flat(t))))return hasAdr(it)?45:(it.stk>0?40:30);
   return 0;
 }
 function hl(s,q){s=esc(s);const w=q.split(/\s+/).filter(t=>t.length>1);if(!w.length)return s;const re=new RegExp('('+w.map(t=>esc(t).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');return s.replace(re,'<mark>$1</mark>')}
@@ -311,9 +314,14 @@ let shown=[];
 function search(){
   const raw=$('q').value.trim();
   if(!list.length)return;
+  const only=$('noAdr').checked;
+  if(!raw&&only){
+    const h=list.filter(it=>!hasAdr(it)&&it.stk>0).sort((a,b)=>b.stk-a.stk);shown=h.slice(0,80);
+    $('info').textContent=h.length+' article'+(h.length>1?'s':'')+' en stock sans adresse'+(h.length>80?' · 80 premiers (stock le plus élevé)':'');
+    $('res').innerHTML=shown.length?shown.map((it,n)=>card(it,false,'',n)).join(''):'<div class="empty">Aucun article en stock sans adresse.</div>';return}
   if(!raw){$('info').textContent='';$('res').innerHTML='<div class="empty">Scannez un code-barres ou tapez une recherche.<br>Taper un début d\'adresse (ex. BG 014) liste l\'allée.</div>';return}
   const q=norm(raw),qf=flat(raw),qd=/^[\d\s-]+$/.test(raw)?raw.replace(/\D/g,''):'';
-  const hits=[];for(let i=0;i<list.length;i++){const s=score(i,q,qf,qd);if(s)hits.push([s,i])}
+  const hits=[];for(let i=0;i<list.length;i++){if(only&&hasAdr(list[i]))continue;const s=score(i,q,qf,qd);if(s)hits.push([s,i])}
   hits.sort((a,b)=>b[0]-a[0]||((list[a[1]].a?list[a[1]].a.adr[0]:'')||'').localeCompare((list[b[1]].a?list[b[1]].a.adr[0]:'')||''));
   const top=hits.length?hits[0][0]:0;shown=hits.slice(0,80).map(h=>list[h[1]]);
   $('info').textContent=hits.length?(hits.length+' résultat'+(hits.length>1?'s':'')+(hits.length>80?' · 80 premiers affichés':'')):'';
@@ -492,6 +500,7 @@ async function start(){
 let t;
 $('q').addEventListener('input',()=>{clearTimeout(t);t=setTimeout(search,150)});
 $('f').addEventListener('submit',e=>{e.preventDefault();clearTimeout(t);search();$('q').select()});
+$('noAdr').addEventListener('change',search);
 $('clr').addEventListener('click',()=>{$('q').value='';search();$('q').focus()});
 $('ref').addEventListener('click',()=>refresh(true));
 $('out').addEventListener('click',()=>{app&&app.logoutRedirect({account})});
